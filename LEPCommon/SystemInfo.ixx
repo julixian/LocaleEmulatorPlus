@@ -83,6 +83,7 @@ std::vector<CoreComponentStatus> inspectCoreComponents(const fs::path& appDir);
 uint32_t charsetFromAnsiCodePage(uint32_t ansiCodePage);
 std::optional<LocaleEntry> resolveLocaleDetails(std::wstring_view localeName);
 std::vector<LocaleEntry> enumerateLocales();
+int findLocaleIndex(std::span<const LocaleEntry> locales, std::wstring_view localeName);
 std::vector<TimezoneEntry> enumerateTimezones();
 
 NAMESPACE_END(lep)

@@ -111,6 +111,7 @@ public sealed class LocaleEntry
 {
     public required string LocaleName { get; init; }
     public required string DisplayName { get; init; }
+    public uint Lcid { get; init; }
     public uint AnsiCodePage { get; init; }
     public override string ToString() => DisplayName;
 }

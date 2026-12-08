@@ -56,6 +56,14 @@ namespace
         return value;
     }
 
+    bool isCustomOrTransientLcid(const LCID lcid)
+    {
+        return lcid == 0 ||
+            lcid == LOCALE_CUSTOM_DEFAULT ||
+            lcid == LOCALE_CUSTOM_UNSPECIFIED ||
+            lcid == LOCALE_CUSTOM_UI_DEFAULT;
+    }
+
     std::wstring queryLocaleString(const PCWSTR localeName, const LCTYPE lcType)
     {
         const int len = GetLocaleInfoEx(localeName, lcType, nullptr, 0);
@@ -427,12 +435,12 @@ uint32_t charsetFromAnsiCodePage(const uint32_t ansiCodePage)
 
 std::optional<LocaleEntry> resolveLocaleDetails(const std::wstring_view localeName)
 {
-    if (localeName.empty()) {
+    const std::wstring owned = trimW(localeName);
+    if (owned.empty()) {
         return std::nullopt;
     }
-    const std::wstring owned(localeName);
     const LCID lcid = LocaleNameToLCID(owned.c_str(), 0);
-    if (lcid == 0) {
+    if (isCustomOrTransientLcid(lcid)) {
         return std::nullopt;
     }
 
@@ -478,7 +486,7 @@ std::vector<LocaleEntry> enumerateLocales()
             }
             auto* pList = (std::vector<LocaleEntry>*)lParam;
             const LCID lcid = LocaleNameToLCID(pLocaleName, 0);
-            if (lcid == 0 || lcid == LOCALE_CUSTOM_UNSPECIFIED) {
+            if (isCustomOrTransientLcid(lcid)) {
                 return TRUE;
             }
             const std::wstring acpStr = queryLocaleString(pLocaleName, LOCALE_IDEFAULTANSICODEPAGE);
@@ -529,6 +537,33 @@ std::vector<LocaleEntry> enumerateLocales()
         });
 
     return all;
+}
+
+int findLocaleIndex(const std::span<const LocaleEntry> locales, const std::wstring_view localeName)
+{
+    const std::wstring trimmed = trimW(localeName);
+    if (locales.empty() || trimmed.empty()) {
+        return -1;
+    }
+
+    for (size_t i = 0; i < locales.size(); ++i) {
+        if (equalsIgnoreCaseW(locales[i].localeName, trimmed)) {
+            return (int)i;
+        }
+    }
+
+    // Fall back to Win32 LCID resolution so ICU aliases (e.g. zh-Hans-CN / zh-Hant-TW)
+    // match their canonical Win32 NLS entries (zh-CN / zh-TW).
+    const LCID lcid = LocaleNameToLCID(trimmed.c_str(), 0);
+    if (!isCustomOrTransientLcid(lcid)) {
+        for (size_t i = 0; i < locales.size(); ++i) {
+            if (locales[i].lcid == (uint32_t)lcid) {
+                return (int)i;
+            }
+        }
+    }
+
+    return -1;
 }
 
 std::vector<TimezoneEntry> enumerateTimezones()
