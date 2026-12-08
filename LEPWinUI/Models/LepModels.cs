@@ -87,7 +87,7 @@ public sealed class GlobalAppSummary
 
 public sealed class GlobalConfig
 {
-    public string Version { get; set; } = "3.0.2";
+    public string Version { get; set; } = "3.0.3";
     public string Language { get; set; } = "auto";
     public List<LepProfile> Profiles { get; set; } = new();
     public List<AppProfileEntry> AppProfiles { get; set; } = new();
