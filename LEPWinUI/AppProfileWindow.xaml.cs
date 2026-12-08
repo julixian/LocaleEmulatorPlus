@@ -257,11 +257,10 @@ public sealed partial class AppProfileWindow : Window
         var p = _profiles[_selectedIndex];
         NameBox.Text = p.Name;
 
-        int locIdx = _state.Locales.FindIndex(l => l.LocaleName.Equals(p.Locale, StringComparison.OrdinalIgnoreCase));
-        LocaleCombo.SelectedIndex = locIdx >= 0 ? locIdx : 0;
+        LocaleCombo.SelectedIndex = SystemService.FindLocaleIndex(_state.Locales, p.Locale);
 
         int tzIdx = _state.Timezones.FindIndex(t => t.Id.Equals(p.Timezone, StringComparison.OrdinalIgnoreCase));
-        TimezoneCombo.SelectedIndex = tzIdx >= 0 ? tzIdx : 0;
+        TimezoneCombo.SelectedIndex = tzIdx;
 
         RegModeCombo.SelectedIndex = Math.Clamp(p.RegistryRedirection, 0, 2);
         UiModeCombo.SelectedIndex = Math.Clamp(p.UiLanguageMode, 0, 2);

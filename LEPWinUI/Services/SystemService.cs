@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
-using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
@@ -23,8 +22,13 @@ public static class SystemService
     private const int ErrorWriteProtect = 19;
     private const uint DriveCdRom = 5;
     private const uint FileReadOnlyVolume = 0x00080000;
+    private const uint LocaleSlocalizedDisplayName = 0x00000002;
     private const uint LocaleIdefaultAnsiCodepage = 0x00001004;
     private const uint LocaleReturnNumber = 0x20000000;
+    private const uint LocaleSpecificData = 0x00000020;
+    private const uint LocaleCustomDefault = 0x0C00;
+    private const uint LocaleCustomUnspecified = 0x1000;
+    private const uint LocaleCustomUiDefault = 0x1400;
 
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode)]
     private static extern int GetCurrentPackageFamilyName(ref uint packageFamilyNameLength, IntPtr packageFamilyName);
@@ -210,11 +214,33 @@ public static class SystemService
         IntPtr lpFileSystemNameBuffer,
         uint nFileSystemNameSize);
 
+    private delegate bool EnumLocalesProcEx(
+        [MarshalAs(UnmanagedType.LPWStr)] string? lpLocaleString,
+        uint dwFlags,
+        IntPtr lParam);
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern bool EnumSystemLocalesEx(
+        EnumLocalesProcEx lpLocaleEnumProcEx,
+        uint dwFlags,
+        IntPtr lParam,
+        IntPtr lpReserved);
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern uint LocaleNameToLCID(string lpName, uint dwFlags);
+
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
     private static extern int GetLocaleInfoEx(
         string lpLocaleName,
         uint lcType,
         out uint lpLCData,
+        int cchData);
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern int GetLocaleInfoEx(
+        string lpLocaleName,
+        uint lcType,
+        [Out] char[]? lpLCData,
         int cchData);
 
     [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
@@ -401,38 +427,131 @@ public static class SystemService
         }
     }
 
+    private static bool IsCustomOrTransientLcid(uint lcid) =>
+        lcid == 0 ||
+        lcid == LocaleCustomDefault ||
+        lcid == LocaleCustomUnspecified ||
+        lcid == LocaleCustomUiDefault;
+
+    private static string QueryLocaleString(string localeName, uint lcType)
+    {
+        int len = GetLocaleInfoEx(localeName, lcType, null, 0);
+        if (len <= 1)
+        {
+            return "";
+        }
+        char[] buf = new char[len];
+        int written = GetLocaleInfoEx(localeName, lcType, buf, len);
+        if (written <= 0)
+        {
+            return "";
+        }
+        int actualLen = written;
+        while (actualLen > 0 && buf[actualLen - 1] == '\0')
+        {
+            actualLen--;
+        }
+        return actualLen > 0 ? new string(buf, 0, actualLen) : "";
+    }
+
+    private static int GetLocaleSortPriority(string localeName)
+    {
+        if (localeName.Equals("ja-JP", StringComparison.OrdinalIgnoreCase)) return 0;
+        if (localeName.Equals("zh-TW", StringComparison.OrdinalIgnoreCase)) return 1;
+        if (localeName.Equals("zh-HK", StringComparison.OrdinalIgnoreCase)) return 2;
+        if (localeName.Equals("zh-CN", StringComparison.OrdinalIgnoreCase)) return 3;
+        if (localeName.Equals("ko-KR", StringComparison.OrdinalIgnoreCase)) return 4;
+        if (localeName.Equals("en-US", StringComparison.OrdinalIgnoreCase)) return 5;
+        if (localeName.Equals("ru-RU", StringComparison.OrdinalIgnoreCase)) return 6;
+        return 100;
+    }
+
+    private static int GetTimezoneSortPriority(string timezoneId)
+    {
+        if (timezoneId.Equals("Tokyo Standard Time", StringComparison.OrdinalIgnoreCase)) return 0;
+        if (timezoneId.Equals("Taipei Standard Time", StringComparison.OrdinalIgnoreCase)) return 1;
+        if (timezoneId.Equals("China Standard Time", StringComparison.OrdinalIgnoreCase)) return 2;
+        if (timezoneId.Equals("Korea Standard Time", StringComparison.OrdinalIgnoreCase)) return 3;
+        if (timezoneId.Equals("UTC", StringComparison.OrdinalIgnoreCase)) return 4;
+        return 100;
+    }
+
     public static List<LocaleEntry> EnumerateLocales()
     {
         var list = new List<LocaleEntry>();
-        foreach (var ci in CultureInfo.GetCultures(CultureTypes.SpecificCultures))
+
+        // Enumerate via Win32 NLS directly to stay consistent with LEP.exe and avoid
+        // .NET ICU script-qualified tags (e.g. zh-Hans-CN) or custom 0x1000 pseudo-LCIDs.
+        EnumLocalesProcEx callback = (localeName, _, _) =>
         {
-            if (string.IsNullOrWhiteSpace(ci.Name))
+            if (string.IsNullOrWhiteSpace(localeName))
             {
-                continue;
+                return true;
             }
-            uint acp = 0;
-            GetLocaleInfoEx(ci.Name, LocaleIdefaultAnsiCodepage | LocaleReturnNumber, out acp, 2);
-            if (acp == 0)
+            uint lcid = LocaleNameToLCID(localeName, 0);
+            if (IsCustomOrTransientLcid(lcid))
             {
-                acp = (uint)ci.TextInfo.ANSICodePage;
+                return true;
             }
-            string display = $"{ci.DisplayName} [{ci.Name} | CP{acp}]";
+            if (GetLocaleInfoEx(localeName, LocaleIdefaultAnsiCodepage | LocaleReturnNumber, out uint acp, 2) <= 0 || acp == 0)
+            {
+                return true;
+            }
+            string display = QueryLocaleString(localeName, LocaleSlocalizedDisplayName);
+            if (string.IsNullOrEmpty(display))
+            {
+                display = localeName;
+            }
             list.Add(new LocaleEntry
             {
-                LocaleName = ci.Name,
-                DisplayName = display,
+                LocaleName = localeName,
+                DisplayName = $"{display} [{localeName} | CP{acp}]",
+                Lcid = lcid,
                 AnsiCodePage = acp,
             });
-        }
+            return true;
+        };
+
+        EnumSystemLocalesEx(callback, LocaleSpecificData, IntPtr.Zero, IntPtr.Zero);
+        GC.KeepAlive(callback);
 
         return list
-            .OrderBy(e => e.LocaleName.Equals("ja-JP", StringComparison.OrdinalIgnoreCase) ? 0
-                : e.LocaleName.Equals("zh-CN", StringComparison.OrdinalIgnoreCase) ? 1
-                : e.LocaleName.Equals("zh-TW", StringComparison.OrdinalIgnoreCase) ? 2
-                : e.LocaleName.Equals("ko-KR", StringComparison.OrdinalIgnoreCase) ? 3
-                : 4)
+            .OrderBy(e => GetLocaleSortPriority(e.LocaleName))
             .ThenBy(e => e.DisplayName, StringComparer.CurrentCultureIgnoreCase)
             .ToList();
+    }
+
+    public static int FindLocaleIndex(IReadOnlyList<LocaleEntry> locales, string? localeName)
+    {
+        if (locales.Count == 0 || string.IsNullOrWhiteSpace(localeName))
+        {
+            return -1;
+        }
+
+        string trimmed = localeName.Trim();
+        for (int i = 0; i < locales.Count; i++)
+        {
+            if (locales[i].LocaleName.Equals(trimmed, StringComparison.OrdinalIgnoreCase))
+            {
+                return i;
+            }
+        }
+
+        // Fall back to Win32 LCID resolution so ICU aliases such as zh-Hans-CN / zh-Hant-TW
+        // seamlessly map to their canonical Win32 NLS entries (zh-CN / zh-TW).
+        uint lcid = LocaleNameToLCID(trimmed, 0);
+        if (!IsCustomOrTransientLcid(lcid))
+        {
+            for (int i = 0; i < locales.Count; i++)
+            {
+                if (locales[i].Lcid == lcid)
+                {
+                    return i;
+                }
+            }
+        }
+
+        return -1;
     }
 
     public static List<TimezoneEntry> EnumerateTimezones()
@@ -443,6 +562,8 @@ public static class SystemService
                 Id = tz.Id,
                 DisplayName = tz.DisplayName,
             })
+            .OrderBy(tz => GetTimezoneSortPriority(tz.Id))
+            .ThenBy(tz => tz.DisplayName, StringComparer.CurrentCultureIgnoreCase)
             .ToList();
     }
 

@@ -164,23 +164,17 @@ void MainWindow::loadSelectedProfileToForm()
     const auto& p = m_config.profiles[(size_t)m_selectedProfileIndex];
     setControlText(m_profNameEdit, p.name);
 
-    int locSel = 0;
-    for (size_t i = 0; i < m_locales.size(); ++i) {
-        if (equalsIgnoreCaseW(m_locales[i].localeName, p.locale)) {
-            locSel = (int)i;
-            break;
-        }
-    }
-    SendMessageW(m_profLocaleCombo, CB_SETCURSEL, locSel, 0);
+    const int locSel = findLocaleIndex(m_locales, p.locale);
+    SendMessageW(m_profLocaleCombo, CB_SETCURSEL, (WPARAM)locSel, 0);
 
-    int tzSel = 0;
+    int tzSel = -1;
     for (size_t i = 0; i < m_timezones.size(); ++i) {
         if (equalsIgnoreCaseW(m_timezones[i].id, p.timezone)) {
             tzSel = (int)i;
             break;
         }
     }
-    SendMessageW(m_profTzCombo, CB_SETCURSEL, tzSel, 0);
+    SendMessageW(m_profTzCombo, CB_SETCURSEL, (WPARAM)tzSel, 0);
 
     SendMessageW(m_profRegCombo, CB_SETCURSEL, std::clamp(p.registryRedirection, 0, 2), 0);
     SendMessageW(m_profUiCombo, CB_SETCURSEL, std::clamp(p.uiLanguageMode, 0, 2), 0);

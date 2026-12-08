@@ -172,23 +172,17 @@ namespace
 
         setControlText(ctx.nameEdit, p.name);
 
-        int selectedLoc = 0;
-        for (size_t i = 0; i < ctx.pLocales->size(); ++i) {
-            if (equalsIgnoreCaseW((*ctx.pLocales)[i].localeName, p.locale)) {
-                selectedLoc = (int)i;
-                break;
-            }
-        }
-        SendMessageW(ctx.localeCombo, CB_SETCURSEL, selectedLoc, 0);
+        const int selectedLoc = findLocaleIndex(*ctx.pLocales, p.locale);
+        SendMessageW(ctx.localeCombo, CB_SETCURSEL, (WPARAM)selectedLoc, 0);
 
-        int selectedTz = 0;
+        int selectedTz = -1;
         for (size_t i = 0; i < ctx.pTimezones->size(); ++i) {
             if (equalsIgnoreCaseW((*ctx.pTimezones)[i].id, p.timezone)) {
                 selectedTz = (int)i;
                 break;
             }
         }
-        SendMessageW(ctx.tzCombo, CB_SETCURSEL, selectedTz, 0);
+        SendMessageW(ctx.tzCombo, CB_SETCURSEL, (WPARAM)selectedTz, 0);
 
         SendMessageW(ctx.regCombo, CB_SETCURSEL, std::clamp(p.registryRedirection, 0, 2), 0);
         SendMessageW(ctx.uiCombo, CB_SETCURSEL, std::clamp(p.uiLanguageMode, 0, 2), 0);
